@@ -13,9 +13,8 @@ function out = ossd_sspi(x, modes, varargin)
 %       SSPI(x, modes) = 1 - || S(x) - S(xhat) ||_F / || S(x) ||_F
 %
 %   where xhat = sum(modes, 2) and S(.) is the robust-normalised
-%   self-similarity plane built by OSSD's own self-similarity
-%   pipeline (ossd_build_trajectory + ossd_similarity_matrix +
-%   ossd_similarity_plane + ossd_robust_normalize_plane).
+%   self-similarity plane built exactly as in ossd_band_pipeline
+%   (trajectory matrix, |cosine| similarity, median/MAD per delay).
 %
 %   Interpretation:
 %     SSPI -> 1   modes preserve x's self-similarity structure
@@ -44,6 +43,10 @@ function out = ossd_sspi(x, modes, varargin)
 %             'max_tau'     (default 120) max lag for similarity plane
 %             'use_robust'  (default true) compare on robust-normalised
 %                           plane S_rob; set false to compare on raw S
+%             'legacy'      (default false) true reproduces the values of
+%                           the first release, which ignored use_robust
+%                           and L: signed cosine plane without
+%                           normalisation, last max_tau rows dropped, L = 80
 %
 %   --- Outputs (struct) ---
 %     out.sspi              scalar in (-inf, 1]
@@ -64,12 +67,18 @@ function out = ossd_sspi(x, modes, varargin)
 % --------------------------------------------------------------------------
 % Parse options.
 % --------------------------------------------------------------------------
-opt = struct('L', 80, 'max_tau', 120, 'use_robust', true);
+opt = struct('L', 80, 'max_tau', 120, 'use_robust', true, 'legacy', false);
+fn = fieldnames(opt);
 for i = 1:2:numel(varargin)
-    name = lower(varargin{i});
-    if isfield(opt, name)
-        opt.(name) = varargin{i + 1};
+    hit = find(strcmpi(varargin{i}, fn), 1);    % case-insensitive ('L' or 'l')
+    if isempty(hit)
+        error('ossd_sspi:option', 'Unknown option: %s', varargin{i});
     end
+    opt.(fn{hit}) = varargin{i + 1};
+end
+if opt.legacy
+    opt.L = 80;
+    opt.use_robust = false;
 end
 
 x = x(:);
@@ -130,48 +139,49 @@ end
 % ==========================================================================
 
 function [Sx, Sxhat] = local_build_planes(x, xhat, opt)
-% Use OSSD's own pipeline if available; otherwise fall back to a
-% minimal local implementation so this helper stands alone.
-Sx = []; Sxhat = [];
-
-% Prefer OSSD's pipeline (consistent with the rest of the package).
-have_ossd = exist('ossd_build_trajectory', 'file') == 2 && ...
-            exist('ossd_similarity_matrix', 'file') == 2 && ...
-            exist('ossd_similarity_plane', 'file') == 2;
-
-if have_ossd
-    try
-        [X1, ~] = ossd_build_trajectory(x, opt.L);
-        [X2, ~] = ossd_build_trajectory(xhat, opt.L);
-        if size(X1, 2) >= 2 && size(X2, 2) >= 2
-            G1 = ossd_similarity_matrix(X1);
-            G2 = ossd_similarity_matrix(X2);
-            mt1 = min(opt.max_tau, size(X1, 2) - 1);
-            mt2 = min(opt.max_tau, size(X2, 2) - 1);
-            mt  = min(mt1, mt2);
-            [Sx_raw, ~]   = ossd_similarity_plane(G1, mt);
-            [Sxhat_raw, ~] = ossd_similarity_plane(G2, mt);
-
-            if opt.use_robust && exist('ossd_robust_normalize_plane', 'file') == 2
-                Sx    = ossd_robust_normalize_plane(Sx_raw);
-                Sxhat = ossd_robust_normalize_plane(Sxhat_raw);
-            else
-                Sx    = Sx_raw;
-                Sxhat = Sxhat_raw;
-            end
-            return;
-        end
-    catch
-        % Fall through to local implementation.
+if opt.legacy
+    [Sx,    ok1] = local_simple_plane(x,    opt.L, opt.max_tau);
+    [Sxhat, ok2] = local_simple_plane(xhat, opt.L, opt.max_tau);
+    if ~ok1 || ~ok2
+        Sx = []; Sxhat = [];
     end
+    return;
+end
+Sx    = local_plane(x,    opt.L, opt.max_tau);
+Sxhat = local_plane(xhat, opt.L, opt.max_tau);
+if opt.use_robust
+    Sx    = local_robust_normalize_plane(Sx);
+    Sxhat = local_robust_normalize_plane(Sxhat);
+end
 end
 
-% Local fallback: build Hankel trajectory and a simple cosine-similarity
-% plane.  Used only when OSSD pipeline functions are not on the path.
-[Sx,    ok1] = local_simple_plane(x,    opt.L, opt.max_tau);
-[Sxhat, ok2] = local_simple_plane(xhat, opt.L, opt.max_tau);
-if ~ok1 || ~ok2
-    Sx = []; Sxhat = [];
+function S = local_plane(x, L, max_tau)
+% Same plane as ossd_band_pipeline: S(n, tau) = |cos(window n, window n+tau)|,
+% NaN where window n+tau does not exist.
+x = x(:);
+M = numel(x) - L + 1;
+S = [];
+if M < 2, return; end
+X = x(bsxfun(@plus, (1:L)', 0:M - 1));
+Xn = bsxfun(@rdivide, X, sqrt(sum(X .^ 2, 1)) + eps);
+mt = min(max_tau, M - 1);
+S = nan(M, mt);
+for tau = 1:mt
+    S(1:M - tau, tau) = abs(sum(Xn(:, 1:M - tau) .* Xn(:, 1 + tau:M), 1)).';
+end
+end
+
+function Srob = local_robust_normalize_plane(S)
+% Same as ossd_band_pipeline: (S - median) / (MAD / 0.6745) per delay.
+Srob = S;
+for j = 1:size(S, 2)
+    v = S(:, j);
+    idx = isfinite(v);
+    if ~any(idx), continue; end
+    vv = v(idx);
+    medv = median(vv);
+    madv = median(abs(vv - medv)) / 0.6745 + eps;
+    Srob(idx, j) = (vv - medv) / madv;
 end
 end
 

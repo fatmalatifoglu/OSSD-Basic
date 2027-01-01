@@ -1,7 +1,10 @@
 # OSSD-Basic
 
 > **Orthogonal Self-Similarity Decomposition — reference MATLAB implementation.**  
-> Accompanying the manuscript by F. Latifoğlu and L. Latifoğlu (2026).
+> Accompanying the article by F. Latifoğlu and L. Latifoğlu,
+> *Fractal and Fractional* 2026, 10(6), 368, https://doi.org/10.3390/fractalfract10060368
+>
+> Version 1.1.0. The code used for the article is v1.0.0; see `CHANGELOG.md`.
 
 **Authors:** Fatma Latifoğlu¹, Levent Latifoğlu²
 
@@ -36,7 +39,9 @@ Three key design elements distinguish OSSD-Basic from existing decompositions:
 ## Requirements
 
 - MATLAB R2018b or newer  
-- No toolbox dependencies for the core decomposition (`ossd_decompose.m`) or the included demo scripts (`demo_OSSD_Basic.m`, `reproduce.m`).
+- Signal Processing Toolbox (`hilbert`), used by the core decomposition  
+- Statistics and Machine Learning Toolbox (`corr`), used only by `reproduce.m`,
+  `ossd_ablation.m` and `ossd_sensitivity_analysis.m`
 
 ---
 
@@ -61,12 +66,13 @@ Three key design elements distinguish OSSD-Basic from existing decompositions:
 
 | File | Reproduces |
 |------|-----------|
-| `reproduce.m` | Table 4 synthetic validation headline numbers (+ MSR auxiliary metric). |
-| `demo_OSSD_Basic.m` | Full synthetic demo with figures (Tables 4–5, Figures 3–5). |
+| `reproduce.m` | Table 3 synthetic validation headline numbers (+ MSR auxiliary metric). |
+| `demo_OSSD_Basic.m` | Full synthetic demo with figures (Tables 3–4, Figures 2–4). |
+| `ossd_ablation.m` | Ablation study (Section 2.4, Table 1). |
+| `ossd_sensitivity_analysis.m` | Sweeps of `L`, `max_tau` and `band_thresh_k` (end of Section 2.7). |
 
-Extended scripts used during manuscript preparation (ablation, sensitivity,
-classical comparison, hydrological forecasting) are **not included in this
-minimal release** and are available upon request.
+The scripts for the classical comparison and the hydrological forecasting are
+not included in this release.
 
 ---
 
@@ -79,7 +85,7 @@ demo_OSSD_Basic
 ```
 
 This produces figures (synthetic ground truth, OSSD modes, reconstruction
-overlay, tau-fingerprint, fractal scaling) and a console report including:
+overlay, similarity plane, tau-fingerprint) and a console report including:
 
 - per-mode energy / median IF / IF variance / bandwidth,
 - reconstruction error (RRE, RMSE) and orthogonality index (OI),
@@ -112,10 +118,20 @@ Expected output on the synthetic benchmark
 | c3 recovery | 0.7058 |
 | Reconstruction SNR (vs noise-free) | 27.14 dB |
 | CCI (Cascade Coverage Index) | 0.8146 |
-| SSPI (Self-Similarity Preservation) | 0.9858 |
+| SSPI, normalised plane (Eq. 43) | 0.7963 |
+| SSPI, raw plane | 0.9892 |
+| SSPI, as computed in v1.0.0 (printed in the article) | 0.9858 |
 | SDI (Snowflake Disjointness) | 0.9060 |
 
 All numbers are deterministic for the fixed RNG seed.
+
+**SSPI differs from the value printed in the article.** The article defines SSPI on
+the robust-normalised plane (Eq. 43). The v1.0.0 code did not apply that
+normalisation, used the signed cosine similarity and used L = 80, and this gave
+0.9858. From v1.1.0 `ossd_sspi.m` follows Eq. 43, and `reproduce.m` gives 0.7963 with
+L = 128. The default of `ossd_sspi` is still L = 80; pass `'L', 128` to match.
+`ossd_sspi(x, modes, 'legacy', true)` still returns the v1.0.0 value. The
+decomposition and the other metrics are not affected.
 
 ---
 
@@ -151,7 +167,7 @@ Four diagnostic frameworks accompany the algorithm:
 | Metric | Description |
 |--------|-------------|
 | **CCI** | Single-mode energy concentration of pass 1. Triggers cascade when CCI ≥ 0.70. |
-| **SSPI** | Frobenius-norm preservation of the input self-similarity plane structure. |
+| **SSPI** | Frobenius-norm preservation of the input self-similarity plane structure. `'use_robust'` selects the normalised (Eq. 43) or the raw plane. |
 | **SDI** | Pairwise τ-axis disjointness: each mode in its own delay neighbourhood. |
 | **MSR** | Mode Stability under independent noise Resampling (see `ossd_msr.m`). |
 
@@ -182,30 +198,67 @@ from `N` automatically when not overridden.
 
 ## Ablation study (Table 1)
 
-Reference values from the manuscript (Section 2.4). The ablation script
-(`ossd_ablation.m`) is available upon request.
+```matlab
+ossd_ablation
+```
 
-| Variant | OI | Burst Recovery | Key finding |
-|---------|----|----------------|-------------|
-| V0 Full OSSD-Basic | 3.2×10⁻¹⁴ | 0.559 | Reference |
-| V1 No JointRefine | 3.2×10⁻¹⁴ | 0.559 | No change — MGS+LS provides the primary contribution|
-| V2 No MGS+LS | **0.203** | **0.194** | OI ↑ ~12 orders of magnitude; burst −65% |
-| V3 Fixed rank | 7.9×10⁻¹⁴ | 0.364 | Burst −35% |
-| V4 Low k=1.5 | 3.2×10⁻¹⁴ | 0.559 | Same as default (no ablation effect on this benchmark) |
-| V5 No Refine + No MGS | 0.203 | 0.194 | Same as V2 |
+Values printed in the article (Section 2.4). The signal is the one generated in
+`ossd_ablation.m` (dominant carrier 3.08 Hz), not the signal of `reproduce.m`.
+
+| Variant | K | OI | Burst | Diag | Key finding |
+|---------|---|----|-------|------|-------------|
+| V0 Full OSSD-Basic | 4 | 3.2×10⁻¹⁴ | 0.559 | 3.299 | Reference |
+| V1 No JointRefine | 4 | 3.2×10⁻¹⁴ | 0.559 | 3.299 | No change |
+| V2 No MGS+LS | 4 | **0.203** | **0.194** | 3.361 | OI ↑ ~12 orders of magnitude; burst −65% |
+| V3 Fixed rank | 4 | 7.9×10⁻¹⁴ | 0.364 | 2.954 | Burst −35% |
+| V4 Threshold check (k = 1.5, the default) | 4 | 3.2×10⁻¹⁴ | 0.559 | 3.299 | Same settings as V0 |
+| V5 No Refine + No MGS | 4 | 0.203 | 0.194 | 3.361 | Same as V2 |
+
+How the columns are computed:
+
+- **OI** is ‖ \|MₙᵀMₙ\| − I ‖_F / (K(K−1)/2), where Mₙ holds the modes scaled to unit
+  norm. Equation 40, used in Table 3 and returned by `ossd_decompose`, divides by the
+  total mode energy instead. The two values cannot be compared with each other.
+- **Burst** is the highest \|corr\| of one mode, or of the sum of two modes, with c2 + c4.
+- **Diag** is the sum of \|corr\| over all mode–component pairs (16 terms for K = 4),
+  not only over matched pairs.
+- **V1** sets `joint_refine_iters = 0`. `ossd_joint_refine` still performs one sweep and
+  the final least-squares step.
+
+The script also prints RRE and SNR, which are not part of Table 1.
+
+**Dependence on the noise realisation.** Table 1 comes from one noise realisation
+(seed 7). V0, V2 and V3 were repeated in GNU Octave 8.4 with ten realisations,
+`rng(s, 'twister')` for s = 1, …, 10:
+
+| Variant | OI (range) | Burst (mean) | Burst lower than V0 |
+|---------|------------|--------------|---------------------|
+| V0 Full OSSD-Basic | 3×10⁻¹⁴ to 6×10⁻¹⁴ | 0.48 | |
+| V2 No MGS+LS | 0.17 to 0.28 | 0.38 | 8 of 10 |
+| V3 Fixed rank | 3×10⁻¹⁴ to 7×10⁻¹⁴ | 0.52 | 3 of 10 |
+
+The effect of MGS+LS on OI appears in all ten realisations. The lower burst recovery
+of V3 in Table 1 does not appear in most of them, so it should not be read as a
+general effect of the rank selection. To repeat this, change the seed in
+`ossd_ablation.m`. Octave and MATLAB generate different noise for the same seed.
 
 ---
 
-## Sensitivity analysis 
+## Sensitivity analysis
 
-Reference findings from Section 2.7. The sensitivity script
-(`ossd_sensitivity_analysis.m`) is available upon request.
+```matlab
+ossd_sensitivity_analysis
+```
+
+Findings reported in Section 2.7. The sweeps vary one parameter around
+L = 128, max_tau = 120, k = 2.0. This k is the reference of the sweeps; the package
+default is 1.5. OI and Diag are computed as in the ablation study.
 
 | Parameter | Range | Key finding |
 |-----------|-------|-------------|
-| L | 64–256 | K=4 only at L=128 and L=256; K=0–2 at intermediate values |
-| tau_max | 60–180 | tau_max < 120 → K=1 (axis too short); tau_max ≥ 120 → K=4 stable |
-| k | 1.5–3.5 | k = 1.5–2.0 → K = 4 stable; k ≥ 2.5 → K = 0 (all bands suppressed) |
+| L | 64–256 | K = 4 only at L = 128 and L = 256; K = 0–2 at the other values |
+| max_tau | 60–180 | max_tau < 120 → K = 1 (axis too short); max_tau ≥ 120 → K = 4 |
+| k | 1.5–3.5 | k = 1.5–2.0 → K = 4; k ≥ 2.5 → K = 0 (all bands suppressed) |
 
 ---
 
@@ -231,9 +284,9 @@ If you use this implementation in academic work, please cite:
 > F. Latifoğlu, L. Latifoğlu,  
 > "Orthogonal Self-Similarity Decomposition (OSSD): A Delay-Based Framework  
 > for Multiscale Time Series Analysis with Applications in Hydrological Forecasting",  
-> *Fractal and Fractional*, 2026.
+> *Fractal and Fractional* 2026, 10(6), 368.
+> https://doi.org/10.3390/fractalfract10060368
 
-(DOI and volume/issue will be added in the camera-ready version.)
 
 ---
 

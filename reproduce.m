@@ -13,7 +13,8 @@
 %   F. Latifoğlu, L. Latifoğlu, "Orthogonal Self-Similarity Decomposition (OSSD):
 %   A Delay-Based Framework for Multiscale Time Series Analysis with
 %   Applications in Hydrological Forecasting",
-%   submitted to Fractal and Fractional, 2026.
+%   Fractal and Fractional 2026, 10(6), 368.
+%   https://doi.org/10.3390/fractalfract10060368
 %
 % Copyright (c) 2026 Fatma Latifoğlu, Levent Latifoğlu.
 % Released under the MIT License (see LICENSE in the package root).
@@ -31,7 +32,7 @@
 % The first part of this script mirrors demo_OSSD_Basic.m; the second
 % part runs MSR (Mode Stability under Resampling) as a separate
 % measurement.  The numbers below should match the manuscript's
-% Table 4 to within numerical precision.
+% Table 3 to within numerical precision.
 
 clear; close all; clc;
 
@@ -63,14 +64,14 @@ fprintf('OSSD-Basic finished in %.3f s.\n', elapsed);
 K = size(out.modes, 2);
 
 % ----------------------------------------------------------------------------
-% (3) Diagnostics + recovery numbers (Table 4 in the manuscript).
+% (3) Diagnostics + recovery numbers (Table 3 in the article).
 % ----------------------------------------------------------------------------
 d = out.diagnostics;
 xhat = sum(out.modes, 2);
 rre = norm(x - xhat) / (norm(x) + eps);
 clean_x = gt.c1 + gt.c2 + gt.c3 + gt.c4;
 snr_observed = 20 * log10(norm(x - mean(x)) / (norm(x - xhat) + eps));
-% Table 4 / Table 7 SNR: reconstruction error vs noise-free ground truth.
+% Table 3 SNR: reconstruction error vs noise-free ground truth.
 snr_clean = 20 * log10(norm(clean_x) / (norm(clean_x - xhat) + eps));
 
 % Inter-mode correlation matrix.
@@ -128,8 +129,15 @@ c3_best = max(Cmt(remaining, strcmp(truth_names, 'c3')));
 % ----------------------------------------------------------------------------
 % (4) Self-similarity-based metrics.
 % ----------------------------------------------------------------------------
-ssp = ossd_sspi(x, out.modes, 'L', 80, 'max_tau', 120);
-sspi_val = ssp.sspi;
+%   Article, Eq. (43): robust-normalised plane, same L as the decomposition.
+%   sspi_v1 repeats the computation of v1.0.0, which gave the published value.
+Ls = out.params_used.L;
+ssp = ossd_sspi(x, out.modes, 'L', Ls, 'use_robust', true);
+sspi_rob = ssp.sspi;
+ssp = ossd_sspi(x, out.modes, 'L', Ls, 'use_robust', false);
+sspi_raw = ssp.sspi;
+ssp = ossd_sspi(x, out.modes, 'legacy', true);
+sspi_v1 = ssp.sspi;
 
 if isfield(out, 'bands') && iscell(out.bands) && numel(out.bands) >= 2
     sdi_out = ossd_sdi(out.bands);
@@ -197,12 +205,12 @@ msr_mean = mean(msr_per_mode, 'omitnan');
 % (6) Print headline table.
 % ----------------------------------------------------------------------------
 fprintf('\n================================================================\n');
-fprintf('  Headline results (manuscript Table 4 + auxiliary metrics)\n');
+fprintf('  Headline results (article Table 3 + auxiliary metrics)\n');
 fprintf('================================================================\n');
 fprintf('  K (number of modes)              = %d\n', K);
 fprintf('  Reconstruction relative error    = %.4f\n', rre);
 fprintf('  SNR vs observed x (dB)           = %.2f\n', snr_observed);
-fprintf('  SNR vs noise-free ground truth   = %.2f dB  (Table 4)\n', snr_clean);
+fprintf('  SNR vs noise-free ground truth   = %.2f dB  (Table 3)\n', snr_clean);
 fprintf('  Orthogonality index              = %.2e\n', d.orthogonality_index);
 fprintf('  Mean inter-mode |corr|           = %.4e\n', mean_corr);
 fprintf('  Max  inter-mode |corr|           = %.4e\n', max_corr);
@@ -211,7 +219,9 @@ fprintf('  c_burst recovery (c2+c4)         = %.4f  (%s)\n', c_burst, burst_lbl)
 fprintf('  c3     recovery (abs corr)       = %.4f\n', c3_best);
 fprintf('  ----------------------------------------------\n');
 fprintf('  CCI (Cascade Coverage Index)     = %.4f\n', cci_val);
-fprintf('  SSPI (Self-Similarity Pres.)     = %.4f\n', sspi_val);
+fprintf('  SSPI, normalised plane (Eq. 43)  = %.4f\n', sspi_rob);
+fprintf('  SSPI, raw plane                  = %.4f\n', sspi_raw);
+fprintf('  SSPI, as computed in v1.0.0      = %.4f\n', sspi_v1);
 fprintf('  SDI  (Snowflake Disjointness)    = %.4f\n', sdi_val);
 fprintf('  MSR  mean (5 noise seeds)        = %.4f\n', msr_mean);
 fprintf('       per mode = [%s]\n', ...

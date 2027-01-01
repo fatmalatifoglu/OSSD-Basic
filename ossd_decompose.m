@@ -14,7 +14,8 @@ function out = ossd_decompose(x, params)
 %     [1] F. Latifoğlu, L. Latifoğlu, "Orthogonal Self-Similarity Decomposition (OSSD):
 %         A Delay-Based Framework for Multiscale Time Series Analysis with
 %         Applications in Hydrological Forecasting",
-%         submitted to Fractal and Fractional, 2026.
+%         Fractal and Fractional 2026, 10(6), 368.
+%         https://doi.org/10.3390/fractalfract10060368
 %
 %   Copyright (c) 2026 Fatma Latifoğlu, Levent Latifoğlu.
 %   Released under the MIT License (see LICENSE in the package root).
